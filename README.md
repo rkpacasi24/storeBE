@@ -39,10 +39,12 @@ Todas las rutas empiezan con `/api`.
 | | `GET` | `/company/:id` | Ver una empresa |
 | | `PUT` | `/company/:id` | Editar una empresa |
 | | `DELETE` | `/company/:id` | Eliminar una empresa |
-| Categorías | `GET` | `/category` | Listar; todos los roles |
+| Categorías | `GET` | `/category` | Listar (`search`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
 | | `POST` | `/category` | Crear (solo `ADMIN`) |
 | | `GET` | `/category/:id` | Ver una categoría; todos los roles |
-| | `PUT` `DELETE` | `/category/:id` | Editar y eliminar (solo `ADMIN`) |
+| | `PUT` | `/category/:id` | Editar el nombre (solo `ADMIN`) |
+| | `DELETE` | `/category/:id` | Desactivar (solo `ADMIN`; sus productos no cambian) |
+| | `PUT` | `/category/:id/restore` | Reactivar (solo `ADMIN`) |
 | Productos | `GET` | `/product` | Listar (`search`, `category_id`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
 | | `POST` | `/product` | Crear (solo `ADMIN`) |
 | | `GET` | `/product/:id` | Ver un producto; todos los roles |

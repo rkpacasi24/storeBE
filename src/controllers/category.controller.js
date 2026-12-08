@@ -1,119 +1,63 @@
-const Joi = require("joi");
-const { Op } = require("sequelize");
-const { Category } = require("../models");
+const CategoryService = require("../services/category.service");
 const categoryDecorator = require("../decorators/category.decorator");
-const { isUniqueCategoryName } = require("../utils/category.utils");
-const { formatJoiError } = require("../utils/error.utils");
+const { sendError } = require("../utils/response.utils");
+const { parsePagination, paginated } = require("../utils/pagination.utils");
 
 exports.index = async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.per_page) || 10;
-  const offset = (page - 1) * limit;
-  const search = req.query.search || "";
-  const sort_by = req.query.sort_by || "created_at";
-  const order = req.query.order?.toUpperCase() === "DESC" ? "DESC" : "ASC";
-  const withoutPagination = req.query.withoutPagination === "1";
-
   try {
-    const where = search ? { name: { [Op.like]: `%${search}%` } } : {};
-    const validSortFields = ["name"];
-    const sortField = validSortFields.includes(sort_by) ? sort_by : "created_at";
-    const orderOption = [[sortField, order]];
-    let categories, total;
-
-    if (withoutPagination) {
-      categories = await Category.findAll({ where });
-      total = categories.length;
-    } else {
-      const result = await Category.findAndCountAll({
-        where,
-        limit,
-        offset,
-        order: orderOption,
-      });
-      categories = result.rows;
-      total = result.count;
-    }
-
-    const response = {
-      data: categories.map(categoryDecorator),
-      total,
-    };
-
-    if (!withoutPagination) {
-      response.current_page = page;
-      response.per_page = limit;
-      response.last_page = Math.ceil(total / limit);
-    }
-
-    res.status(200).json(response);
+    const query = req.validatedQuery;
+    const { page, limit, offset } = parsePagination(query, 10);
+    const { rows, count } = await CategoryService.listCategories(query, { limit, offset });
+    const data = rows.map(categoryDecorator);
+    // Every category: no pages to describe.
+    if (query.withoutPagination) return res.status(200).json({ data, total: count });
+    return res.status(200).json(paginated({ data, total: count, page, limit }));
   } catch (error) {
-    res.status(422).json({ error: "Error fetching categories", details: error.message });
+    return sendError(res, error, "Error fetching categories", "CATEGORY_INDEX_FAILED");
   }
 };
 
 exports.show = async (req, res) => {
   try {
-    const { id } = req.params;
-    const category = await Category.findByPk(id);
-
-    if (!category) res.status(404).json({ message: `No query result for models category` });
-    res.status(200).json({ data: categoryDecorator(category) });
+    const category = await CategoryService.findCategory(Number(req.params.id));
+    return res.status(200).json({ data: categoryDecorator(category) });
   } catch (error) {
-    res.status(422).json({ error: "Error fetching category", details: error.message });
+    return sendError(res, error, "Error fetching the category", "CATEGORY_SHOW_FAILED");
   }
 };
 
 exports.store = async (req, res) => {
-  const categoryValidator = Joi.object({
-    name: Joi.string().required().external(isUniqueCategoryName()),
-  });
   try {
-    const value = await categoryValidator.validateAsync(req.body, {
-      abortEarly: false,
-    });
-    const newcategory = await Category.create(value);
-    res.status(201).json({ data: categoryDecorator(newcategory) });
+    const category = await CategoryService.createCategory(req.body);
+    return res.status(201).json({ data: categoryDecorator(category) });
   } catch (error) {
-    if (error.isJoi) {
-      res.status(422).json(formatJoiError(error));
-    }
-    res.status(422).json({ error: "Error creating category", details: error.message });
+    return sendError(res, error, "Error creating the category", "CATEGORY_CREATE_FAILED");
   }
 };
 
 exports.update = async (req, res) => {
-  const { id } = req.params;
-  const category = await Category.findByPk(id);
-  if (!category) return res.status(404).json({ error: "category not found" });
-  const categoryValidator = Joi.object({
-    name: Joi.string().required().external(isUniqueCategoryName()),
-  });
-
   try {
-    const value = await categoryValidator.validateAsync(req.body, {
-      abortEarly: false,
-    });
-    await Category.update(value, { where: { id } });
-    res.status(200).json({ data: categoryDecorator(category) });
+    const category = await CategoryService.updateCategory(Number(req.params.id), req.body);
+    return res.status(200).json({ data: categoryDecorator(category) });
   } catch (error) {
-    if (error.isJoi) {
-      res.status(422).json(formatJoiError(error));
-    }
-    res.status(422).json({ error: "Error updating category", details: error.message });
+    return sendError(res, error, "Error updating the category", "CATEGORY_UPDATE_FAILED");
   }
 };
 
 exports.destroy = async (req, res) => {
   try {
-    const { id } = req.params;
-    const category = await Category.findByPk(id);
-    if (!category) res.status(404).json({ error: "category not found" });
-    const categoryBackup = category;
+    const category = await CategoryService.deactivateCategory(Number(req.params.id));
+    return res.status(200).json({ data: categoryDecorator(category) });
+  } catch (error) {
+    return sendError(res, error, "Error deactivating the category", "CATEGORY_DEACTIVATE_FAILED");
+  }
+};
 
-    await Category.destroy({ where: { id } });
-    res.status(201).json({ data: categoryDecorator(categoryBackup) });
-  } catch (err) {
-    res.status(500).json({ error: "Error deleting category", details: err.message });
+exports.restore = async (req, res) => {
+  try {
+    const category = await CategoryService.restoreCategory(Number(req.params.id));
+    return res.status(200).json({ data: categoryDecorator(category) });
+  } catch (error) {
+    return sendError(res, error, "Error reactivating the category", "CATEGORY_RESTORE_FAILED");
   }
 };
