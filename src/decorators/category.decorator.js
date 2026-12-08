@@ -1,9 +1,7 @@
-const categoryDecorator = (category) => {
-  const decorated = {
-    id: category.id,
-    name: category.name,
-  };
-  return decorated;
-};
+const categoryDecorator = (category) => ({
+  id: category.id,
+  name: category.name,
+  deleted_at: category.deleted_at ?? null,
+});
 
 module.exports = categoryDecorator;
