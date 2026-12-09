@@ -1,9 +1,10 @@
 const { Op } = require("sequelize");
-const { sequelize, Product, Category } = require("../models");
+const { sequelize, Product, Category, Company } = require("../models");
 const ProductErrors = require("../errors/product.errors");
 
-// paranoid: false — a product whose category was deleted still shows its name.
+// paranoid: false — a product whose category or company was deactivated still shows its name.
 const withCategory = { model: Category, attributes: ["id", "name"], paranoid: false };
+const withCompany = { model: Company, attributes: ["id", "name"], paranoid: false };
 
 // Inactive products count too: reactivating one must never leave two with the same name.
 const assertNameFree = async (name, exceptId = null, transaction) => {
@@ -12,10 +13,21 @@ const assertNameFree = async (name, exceptId = null, transaction) => {
   if (taken) throw ProductErrors.nameTaken();
 };
 
-const assertCategoryExists = async (categoryId, transaction) => {
-  if (categoryId === null || categoryId === undefined) return;
-  const category = await Category.findByPk(categoryId, { attributes: ["id"], transaction });
-  if (!category) throw ProductErrors.categoryNotFound();
+// Only active rows count: a deactivated category or company cannot be assigned.
+const assertExists = async (Model, id, notFound, transaction) => {
+  if (id === null || id === undefined) return;
+  const row = await Model.findByPk(id, { attributes: ["id"], transaction });
+  if (!row) throw notFound();
+};
+
+const assertRelationsExist = async (data, product, transaction) => {
+  const changed = (field) => data[field] !== undefined && data[field] !== product?.[field];
+  if (changed("category_id")) {
+    await assertExists(Category, data.category_id, ProductErrors.categoryNotFound, transaction);
+  }
+  if (changed("company_id")) {
+    await assertExists(Company, data.company_id, ProductErrors.companyNotFound, transaction);
+  }
 };
 
 const findProduct = async (id, { transaction, lock } = {}) => {
@@ -28,19 +40,22 @@ const findProduct = async (id, { transaction, lock } = {}) => {
   return product;
 };
 
-// With its category, for the responses.
 const loadProduct = (id, transaction) =>
-  Product.findByPk(id, { paranoid: false, include: [withCategory], transaction });
+  Product.findByPk(id, { paranoid: false, include: [withCategory, withCompany], transaction });
 
-const listProducts = async ({ search, category_id, trashed, withoutPagination, sort_by, order }, { limit, offset }) => {
+const listProducts = async (
+  { search, category_id, company_id, trashed, withoutPagination, sort_by, order },
+  { limit, offset }
+) => {
   const where = {};
   if (search) where.name = { [Op.like]: `%${search}%` };
   if (category_id) where.category_id = category_id;
+  if (company_id) where.company_id = company_id;
   if (trashed === "only") where.deleted_at = { [Op.ne]: null };
 
   const query = {
     where,
-    include: [withCategory],
+    include: [withCategory, withCompany],
     paranoid: !trashed,
     order: [
       [sort_by, order],
@@ -59,7 +74,7 @@ const listProducts = async ({ search, category_id, trashed, withoutPagination, s
 const createProduct = (data) =>
   sequelize.transaction(async (transaction) => {
     await assertNameFree(data.name, null, transaction);
-    await assertCategoryExists(data.category_id, transaction);
+    await assertRelationsExist(data, null, transaction);
     const product = await Product.create(data, { transaction });
     return loadProduct(product.id, transaction);
   });
@@ -72,9 +87,7 @@ const updateProduct = (id, data) =>
     if (data.name !== undefined && data.name !== product.name) {
       await assertNameFree(data.name, product.id, transaction);
     }
-    if (data.category_id !== undefined && data.category_id !== product.category_id) {
-      await assertCategoryExists(data.category_id, transaction);
-    }
+    await assertRelationsExist(data, product, transaction);
 
     await product.update(data, { transaction });
     return loadProduct(product.id, transaction);
