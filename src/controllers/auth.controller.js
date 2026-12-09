@@ -11,7 +11,7 @@ exports.login = async (req, res) => {
         token,
         expiresAt,
         user: userDecorator(user),
-        company: null,
+        store: null,
       },
     });
   } catch (error) {

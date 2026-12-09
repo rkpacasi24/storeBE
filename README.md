@@ -34,11 +34,12 @@ Todas las rutas empiezan con `/api`.
 
 | Módulo | Método | Ruta | Descripción |
 |---|---|---|---|
-| Empresas | `GET` | `/company` | Listar empresas |
-| | `POST` | `/company` | Crear una empresa |
-| | `GET` | `/company/:id` | Ver una empresa |
-| | `PUT` | `/company/:id` | Editar una empresa |
-| | `DELETE` | `/company/:id` | Eliminar una empresa |
+| Empresas | `GET` | `/company` | Listar (`search`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
+| | `POST` | `/company` | Crear (solo `ADMIN`) |
+| | `GET` | `/company/:id` | Ver una empresa; todos los roles |
+| | `PUT` | `/company/:id` | Editar el nombre (solo `ADMIN`) |
+| | `DELETE` | `/company/:id` | Desactivar (solo `ADMIN`; sus productos no cambian) |
+| | `PUT` | `/company/:id/restore` | Reactivar (solo `ADMIN`) |
 | Categorías | `GET` `POST` | `/category` | Listar y crear |
 | | `GET` `PUT` `DELETE` | `/category/:id` | Ver, editar y eliminar |
 | Productos | `GET` | `/product` | Listar (`search`, `category_id`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
