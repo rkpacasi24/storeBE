@@ -13,6 +13,10 @@ const productDecorator = (product) => ({
   ...(product.Category !== undefined && {
     category: product.Category ? { id: product.Category.id, name: product.Category.name } : null,
   }),
+  company_id: product.company_id,
+  ...(product.Company !== undefined && {
+    company: product.Company ? { id: product.Company.id, name: product.Company.name } : null,
+  }),
   deleted_at: product.deleted_at ?? null,
 });
 

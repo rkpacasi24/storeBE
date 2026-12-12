@@ -41,10 +41,10 @@ Todas las rutas empiezan con `/api`.
 | | `DELETE` | `/company/:id` | Eliminar una empresa |
 | Categorías | `GET` `POST` | `/category` | Listar y crear |
 | | `GET` `PUT` `DELETE` | `/category/:id` | Ver, editar y eliminar |
-| Productos | `GET` | `/product` | Listar (`search`, `category_id`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
+| Productos | `GET` | `/product` | Listar (`search`, `category_id`, `company_id`, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
 | | `POST` | `/product` | Crear (solo `ADMIN`) |
 | | `GET` | `/product/:id` | Ver un producto; todos los roles |
-| | `PUT` | `/product/:id` | Editar nombre, precios, stock y categoría (solo `ADMIN`) |
+| | `PUT` | `/product/:id` | Editar nombre, precios, stock, categoría y empresa (solo `ADMIN`) |
 | | `DELETE` | `/product/:id` | Desactivar (solo `ADMIN`; no se borra: las ventas lo conservan) |
 | | `PUT` | `/product/:id/restore` | Reactivar (solo `ADMIN`) |
 | Usuarios (solo `ADMIN`) | `GET` `POST` | `/user` | Listar (`search`, `role`, `trashed=with\|only` para incluir los desactivados, `sort_by`, `order`) y crear |
