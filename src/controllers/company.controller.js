@@ -1,122 +1,62 @@
-const Joi = require("joi");
-const { Op } = require("sequelize");
-const { Company } = require("../models");
+const CompanyService = require("../services/company.service");
 const companyDecorator = require("../decorators/company.decorator");
-const { isUniqueCompanyName } = require("../utils/company.utils");
-const { formatJoiError } = require("../utils/error.utils");
+const { sendError } = require("../utils/response.utils");
+const { parsePagination, paginated } = require("../utils/pagination.utils");
 
 exports.index = async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.per_page) || 10;
-  const offset = (page - 1) * limit;
-  const search = req.query.search || "";
-  const sort_by = req.query.sort_by || "created_at";
-  const order = req.query.order?.toUpperCase() === "DESC" ? "DESC" : "ASC";
-  const withoutPagination = req.query.withoutPagination === "1";
-
   try {
-    const where = search ? { name: { [Op.like]: `%${search}%` } } : {};
-    const validSortFields = ["name"];
-    const sortField = validSortFields.includes(sort_by) ? sort_by : "created_at";
-    const orderOption = [[sortField, order]];
-    let companies, total;
-
-    if (withoutPagination) {
-      companies = await Company.findAll({ where });
-      console.log(companies);
-      total = companies.length;
-    } else {
-      const result = await Company.findAndCountAll({
-        where,
-        limit,
-        offset,
-        order: orderOption,
-      });
-      companies = result.rows;
-      total = result.count;
-    }
-
-    const response = {
-      data: companies.map(companyDecorator),
-      total,
-    };
-    if (!withoutPagination) {
-      response.current_page = page;
-      response.per_page = limit;
-      response.last_page = Math.ceil(total / limit);
-    }
-
-    res.status(200).json(response);
+    const query = req.validatedQuery;
+    const { page, limit, offset } = parsePagination(query, 10);
+    const { rows, count } = await CompanyService.listCompanies(query, { limit, offset });
+    const data = rows.map(companyDecorator);
+    if (query.withoutPagination) return res.status(200).json({ data, total: count });
+    return res.status(200).json(paginated({ data, total: count, page, limit }));
   } catch (error) {
-    res.status(422).json({ error: "Error fetching companies", details: error.message });
+    return sendError(res, error, "Error fetching companies", "COMPANY_INDEX_FAILED");
   }
 };
 
 exports.show = async (req, res) => {
   try {
-    const { id } = req.params;
-    const company = await Company.findByPk(id);
-
-    if (!company) return res.status(404).json({ message: `No query result for models company` });
+    const company = await CompanyService.findCompany(Number(req.params.id));
     return res.status(200).json({ data: companyDecorator(company) });
   } catch (error) {
-    return res.status(422).json({ error: "Error fetching company", details: error.message });
+    return sendError(res, error, "Error fetching the company", "COMPANY_SHOW_FAILED");
   }
 };
 
 exports.store = async (req, res) => {
-  const companyValidator = Joi.object({
-    name: Joi.string().required().external(isUniqueCompanyName()),
-  });
   try {
-    const value = await companyValidator.validateAsync(req.body, {
-      abortEarly: false,
-    });
-    const newcompany = await Company.create(value);
-    console.log(newcompany);
-
-    return res.status(201).json({ data: companyDecorator(newcompany) });
+    const company = await CompanyService.createCompany(req.body);
+    return res.status(201).json({ data: companyDecorator(company) });
   } catch (error) {
-    if (error.isJoi) {
-      return res.status(422).json(formatJoiError(error));
-    }
-    return res.status(422).json({ error: "Error creating company", details: error.message });
+    return sendError(res, error, "Error creating the company", "COMPANY_CREATE_FAILED");
   }
 };
 
 exports.update = async (req, res) => {
-  let { id } = req.params;
-  id = parseInt(id);
-  const company = await Company.findByPk(id);
-  if (!company) return res.status(404).json({ error: "company not found" });
-  const companyValidator = Joi.object({
-    name: Joi.string().required().external(isUniqueCompanyName(id)),
-  });
-
   try {
-    const value = await companyValidator.validateAsync(req.body, {
-      abortEarly: false,
-    });
-    await company.update(value, { where: { id } });
+    const company = await CompanyService.updateCompany(Number(req.params.id), req.body);
     return res.status(200).json({ data: companyDecorator(company) });
   } catch (error) {
-    if (error.isJoi) {
-      return res.status(422).json(formatJoiError(error));
-    }
-    return res.status(422).json({ error: "Error updating company", details: error.message });
+    return sendError(res, error, "Error updating the company", "COMPANY_UPDATE_FAILED");
   }
 };
 
 exports.destroy = async (req, res) => {
   try {
-    const { id } = req.params;
-    const company = await Company.findByPk(id);
-    if (!company) res.status(404).json({ error: "company not found" });
-    const companyBackup = company;
+    const company = await CompanyService.deactivateCompany(Number(req.params.id));
+    return res.status(200).json({ data: companyDecorator(company) });
+  } catch (error) {
+    return sendError(res, error, "Error deactivating the company", "COMPANY_DEACTIVATE_FAILED");
+  }
+};
 
-    await Company.destroy({ where: { id } });
-    return res.status(201).json({ data: companyDecorator(companyBackup) });
-  } catch (err) {
-    return res.status(500).json({ error: "Error deleting company", details: err.message });
+exports.restore = async (req, res) => {
+  try {
+    const company = await CompanyService.restoreCompany(Number(req.params.id));
+    return res.status(200).json({ data: companyDecorator(company) });
+  } catch (error) {
+    return sendError(res, error, "Error reactivating the company", "COMPANY_RESTORE_FAILED");
   }
 };
