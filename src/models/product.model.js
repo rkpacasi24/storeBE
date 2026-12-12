@@ -24,6 +24,10 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 0,
       },
+      min_stock: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
       category_id: {
         type: DataTypes.INTEGER,
         allowNull: true,
