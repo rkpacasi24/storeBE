@@ -44,13 +44,16 @@ const loadProduct = (id, transaction) =>
   Product.findByPk(id, { paranoid: false, include: [withCategory, withCompany], transaction });
 
 const listProducts = async (
-  { search, category_id, company_id, trashed, withoutPagination, sort_by, order },
+  { search, category_id, company_id, low_stock, trashed, withoutPagination, sort_by, order },
   { limit, offset }
 ) => {
   const where = {};
   if (search) where.name = { [Op.like]: `%${search}%` };
   if (category_id) where.category_id = category_id;
   if (company_id) where.company_id = company_id;
+  // Products without a minimum never count as running low.
+  if (low_stock)
+    where[Op.and] = [sequelize.where(sequelize.col("Product.stock"), Op.lte, sequelize.col("Product.min_stock"))];
   if (trashed === "only") where.deleted_at = { [Op.ne]: null };
 
   const query = {
