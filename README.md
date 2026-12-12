@@ -51,6 +51,12 @@ Todas las rutas empiezan con `/api`.
 | | `GET` `PUT` | `/user/:id` | Ver y editar (nombre, email, rol, contraseña) |
 | | `DELETE` | `/user/:id` | Desactivar (no se borra: sus ventas y cajas se conservan) |
 | | `PUT` | `/user/:id/restore` | Reactivar |
+| Proveedores | `GET` | `/supplier` | Listar (`search` por nombre o teléfono, `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
+| | `POST` | `/supplier` | Crear con nombre y teléfono (solo `ADMIN`) |
+| | `GET` | `/supplier/:id` | Ver un proveedor; todos los roles |
+| | `PUT` | `/supplier/:id` | Editar nombre o teléfono (solo `ADMIN`) |
+| | `DELETE` | `/supplier/:id` | Desactivar (solo `ADMIN`) |
+| | `PUT` | `/supplier/:id/restore` | Reactivar (solo `ADMIN`) |
 | Métodos de pago | `GET` | `/payment-method` | Métodos activos (`CASH`, `QR`) |
 | Caja | `POST` | `/shift/open` | Abrir caja con saldo inicial por método (si ya hay una abierta, la devuelve) |
 | | `GET` | `/shift/active` | Caja abierta del usuario con sus totales |
