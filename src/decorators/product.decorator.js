@@ -8,6 +8,7 @@ const productDecorator = (product) => ({
   base_price: toNumber(product.base_price),
   price: toNumber(product.price),
   stock: product.stock,
+  min_stock: product.min_stock ?? null,
   category_id: product.category_id,
   // Only when the query included it.
   ...(product.Category !== undefined && {
