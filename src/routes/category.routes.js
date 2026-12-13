@@ -8,7 +8,6 @@ const { validate, validateQuery } = require("../middlewares/validate.middleware"
 const { createCategorySchema, updateCategorySchema, listCategoriesSchema } = require("../schemas/category.schema");
 const { ROLE_ADMIN } = require("../constants/roles");
 
-// Every role reads the categories (product form and filters); only ADMIN changes them.
 router.use(verifyToken);
 const adminOnly = requireRole(ROLE_ADMIN);
 

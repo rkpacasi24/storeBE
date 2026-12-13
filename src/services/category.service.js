@@ -39,7 +39,6 @@ const listCategories = async ({ search, trashed, withoutPagination, sort_by, ord
   return Category.findAndCountAll({ ...query, limit, offset });
 };
 
-// `data` must already be validated with createCategorySchema.
 const createCategory = (data) =>
   sequelize.transaction(async (transaction) => {
     await assertNameFree(data.name, null, transaction);
@@ -54,7 +53,6 @@ const updateCategory = (id, data) =>
     return category.update(data, { transaction });
   });
 
-// Soft delete: its products keep the category and still show its name; the product form stops offering it.
 const deactivateCategory = (id) =>
   sequelize.transaction(async (transaction) => {
     const category = await findCategory(id, { transaction, lock: true });

@@ -1,5 +1,4 @@
--- Starting categories of the store. One statement, so it runs without multipleStatements.
--- NOT EXISTS skips a name that is already there (active or not): the collation ignores case and accents.
+-- categories.name has no unique index, so NOT EXISTS is what prevents duplicates.
 INSERT INTO categories (name, created_at, updated_at)
 SELECT seed.name, NOW(), NOW()
 FROM (

@@ -9,7 +9,6 @@ exports.index = async (req, res) => {
     const { page, limit, offset } = parsePagination(query, 10);
     const { rows, count } = await CategoryService.listCategories(query, { limit, offset });
     const data = rows.map(categoryDecorator);
-    // Every category: no pages to describe.
     if (query.withoutPagination) return res.status(200).json({ data, total: count });
     return res.status(200).json(paginated({ data, total: count, page, limit }));
   } catch (error) {
