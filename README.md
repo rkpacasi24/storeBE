@@ -65,6 +65,10 @@ Todas las rutas empiezan con `/api`.
 | | `PUT` | `/supplier/:id` | Editar nombre o teléfono (solo `ADMIN`) |
 | | `DELETE` | `/supplier/:id` | Desactivar (solo `ADMIN`) |
 | | `PUT` | `/supplier/:id/restore` | Reactivar (solo `ADMIN`) |
+| Compras | `GET` | `/purchase` | Listar, de la más nueva a la más vieja (`supplier_id`, `from`, `to` en `YYYY-MM-DD`); solo `ADMIN` |
+| | `POST` | `/purchase` | Registrar: proveedor, fecha (por defecto hoy), nota y productos con unidades, total pagado y vencimiento. Suma el stock y actualiza el costo (solo `ADMIN`) |
+| | `GET` | `/purchase/:id` | Ver una compra con sus productos (solo `ADMIN`) |
+| | `PUT` | `/purchase/:id/void` | Anular con motivo; resta el stock si alcanza (solo `ADMIN`) |
 | Métodos de pago | `GET` | `/payment-method` | Métodos activos (`CASH`, `QR`) |
 | Caja | `POST` | `/shift/open` | Abrir caja con saldo inicial por método (si ya hay una abierta, la devuelve) |
 | | `GET` | `/shift/active` | Caja abierta del usuario con sus totales |
