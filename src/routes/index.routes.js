@@ -10,6 +10,7 @@ const saleRoutes = require("./sale.routes");
 const paymentMethodRoutes = require("./paymentMethod.routes");
 const userRoutes = require("./user.routes");
 const supplierRoutes = require("./supplier.routes");
+const purchaseRoutes = require("./purchase.routes");
 
 router.use("/auth", authRoutes);
 router.use("/category", categoryRoutes);
@@ -20,6 +21,7 @@ router.use("/sale", saleRoutes);
 router.use("/payment-method", paymentMethodRoutes);
 router.use("/user", userRoutes);
 router.use("/supplier", supplierRoutes);
+router.use("/purchase", purchaseRoutes);
 
 router.use("/", (req, res) => {
   res.json("Route not found");
