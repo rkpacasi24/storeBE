@@ -10,6 +10,10 @@ module.exports = {
     new HttpError(422, "The category does not exist", {
       errors: { category_id: ["The category does not exist."] },
     }),
+  companyNotFound: () =>
+    new HttpError(422, "The company does not exist", {
+      errors: { company_id: ["The company does not exist."] },
+    }),
   alreadyInactive: () => new HttpError(409, "The product is already inactive"),
   alreadyActive: () => new HttpError(409, "The product is already active"),
   inactive: () => new HttpError(409, "Reactivate the product before editing it"),
