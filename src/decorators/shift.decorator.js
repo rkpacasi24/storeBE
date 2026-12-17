@@ -31,8 +31,9 @@ const reconciliationDecorator = (reconciliation) => ({
  * @param {object[]} [extra.reconciliations]
  * @param {number} [extra.totalSales]      for lists, from a subquery
  * @param {object} [extra.today]           output of getTodaySales
+ * @param {object} [extra.profit]          output of shiftProfit, for ADMIN
  */
-const shiftDecorator = (shift, { totals, reconciliations, totalSales, today } = {}) => {
+const shiftDecorator = (shift, { totals, reconciliations, totalSales, today, profit } = {}) => {
   const decorated = {
     id: shift.id,
     status: shift.status,
@@ -50,6 +51,7 @@ const shiftDecorator = (shift, { totals, reconciliations, totalSales, today } = 
   if (shift.closedBy !== undefined)
     decorated.closed_by = shift.closedBy ? { id: shift.closedBy.id, name: shift.closedBy.name } : null;
   if (today) decorated.today = today;
+  if (profit) decorated.profit = profit;
   if (totalSales !== undefined) decorated.total_sales = toAmount(totalSales);
   if (totals) decorated.totals = totals;
   if (reconciliations) decorated.reconciliations = reconciliations.map(reconciliationDecorator);
