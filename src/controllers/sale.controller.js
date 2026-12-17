@@ -51,12 +51,8 @@ exports.voided = async (req, res) => {
     const conditions = [{ status: SALE_STATUS_VOIDED }];
     if (query.refund_pending === true) conditions.push(sequelize.literal(REFUND_PENDING_SQL));
     if (query.refund_pending === false) conditions.push(sequelize.literal(`NOT ${REFUND_PENDING_SQL}`));
-    // A SELLER sees the sales of their own shifts only.
-    if (!isAdmin(req.user)) {
-      conditions.push({
-        shift_id: { [Op.in]: sequelize.literal(`(SELECT id FROM shifts WHERE user_id = ${Number(req.user.id)})`) },
-      });
-    }
+    // A SELLER sees their own sales only.
+    if (!isAdmin(req.user)) conditions.push({ user_id: req.user.id });
     const where = { [Op.and]: conditions };
 
     const [total, rows] = await Promise.all([

@@ -2,6 +2,7 @@ const Joi = require("joi");
 
 const paymentMethodCode = () => Joi.string().trim().uppercase().max(10);
 
+// Without initial_balance the shift opens with what was counted at the last close.
 const openShiftSchema = Joi.object({
   initial_balance: Joi.array()
     .items(
@@ -10,8 +11,7 @@ const openShiftSchema = Joi.object({
         amount: Joi.number().precision(2).min(0).required(),
       })
     )
-    .unique("payment_method_code")
-    .default([]),
+    .unique("payment_method_code"),
 });
 
 const closeShiftSchema = Joi.object({

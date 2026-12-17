@@ -49,7 +49,6 @@ Todas las rutas empiezan con `/api`.
 | Categorías | `GET` `POST` | `/category` | Listar y crear |
 | | `GET` `PUT` `DELETE` | `/category/:id` | Ver, editar y eliminar |
 | Productos | `GET` | `/product` | Listar (`search`, `category_id`, `company_id`, `low_stock=1` (stock igual o menor al mínimo), `trashed=with\|only`, `sort_by`, `order`, `withoutPagination=1`); todos los roles |
-
 | | `POST` | `/product` | Crear (solo `ADMIN`) |
 | | `GET` | `/product/:id` | Ver un producto; todos los roles |
 | | `PUT` | `/product/:id` | Editar nombre, precios, stock, stock mínimo, categoría y empresa (solo `ADMIN`) |
@@ -70,14 +69,14 @@ Todas las rutas empiezan con `/api`.
 | | `GET` | `/purchase/:id` | Ver una compra con sus productos (solo `ADMIN`) |
 | | `PUT` | `/purchase/:id/void` | Anular con motivo; resta el stock si alcanza (solo `ADMIN`) |
 | Métodos de pago | `GET` | `/payment-method` | Métodos activos (`CASH`, `QR`) |
-| Caja | `POST` | `/shift/open` | Abrir caja con saldo inicial por método (si ya hay una abierta, la devuelve) |
-| | `GET` | `/shift/active` | Caja abierta del usuario con sus totales |
-| | `GET` | `/shift` | Listar cajas (`status`, `user_id`, `from`, `to`, `has_discrepancy`) |
+| Caja | `POST` | `/shift/open` | Abrir la caja de la tienda; sin `initial_balance` usa el efectivo contado en el último cierre (si ya hay una abierta, la devuelve) |
+| | `GET` | `/shift/active` | Caja abierta de la tienda con sus totales y las ventas de hoy (`today.sales`, `today.my_sales`); sin caja, 404 con `last_close_balance` (efectivo) |
+| | `GET` | `/shift` | Listar cajas (`status`, `user_id`, `from`, `to`, `has_discrepancy`); `SELLER` solo ve la abierta |
 | | `GET` | `/shift/:id` | Detalle con totales y conciliación |
-| | `POST` | `/shift/:id/close` | Cerrar: monto contado por cada método activo |
+| | `POST` | `/shift/:id/close` | Cerrar (solo `ADMIN`): monto contado por cada método activo |
 | | `GET` | `/shift/:id/sales` | Ventas de la caja (`status=VALID\|VOIDED\|ALL`) |
 | | `GET` `POST` | `/shift/:id/expenses` | Gastos y devoluciones de la caja |
-| | `DELETE` | `/shift/:id/expenses/:expenseId` | Eliminar un gasto (caja abierta) |
+| | `DELETE` | `/shift/:id/expenses/:expenseId` | Eliminar un gasto (caja abierta; quien lo registró o `ADMIN`) |
 | Ventas | `POST` | `/sale` | Vender en la caja abierta (varios productos, descuenta stock) |
 | | `GET` | `/sale/:id` | Ver una venta |
 | | `PUT` | `/sale/:id/void` | Anular (devuelve el stock) |
@@ -87,10 +86,10 @@ Todas las rutas empiezan con `/api`.
 
 Todas las rutas de caja y ventas piden sesión (`Authorization: Bearer <token>`).
 
-- **Caja (`shifts`)**: cada usuario tiene como mucho una abierta. Solo quien la abrió vende, registra gastos y la cierra. `ADMIN` ve todas las cajas; `SELLER`, solo las suyas.
-- **Venta (`sales` + `sale_items`)**: una venta tiene varios productos, se cobra con un método de pago y va a la caja abierta del usuario. Usa el precio del catálogo, lo guarda en cada ítem y descuenta el stock. Si un producto no existe, no tiene precio o no alcanza el stock, no se registra nada.
+- **Caja (`shifts`)**: es de la tienda: hay como mucho una abierta. Cualquier usuario la abre, vende y registra gastos en ella; cada venta y cada gasto guardan quién lo registró. Al abrir se propone el efectivo contado en el último cierre (`previous_balance`); el QR empieza en 0, porque ese dinero va a la cuenta con cada venta. Si se cambia, `opening_difference` muestra la diferencia. Solo `ADMIN` la cierra, y cerrar no es obligatorio: puede seguir abierta varios días. `ADMIN` ve todas las cajas; `SELLER`, solo la abierta.
+- **Venta (`sales` + `sale_items`)**: una venta tiene varios productos, se cobra con un método de pago y va a la caja abierta de la tienda. Usa el precio del catálogo, lo guarda en cada ítem junto con el precio de compra del producto (`unit_cost`, para la ganancia) y descuenta el stock. Si un producto no existe, no tiene precio o no alcanza el stock, no se registra nada.
 - **Cierre**: se informa el monto contado de cada método activo. Por método se calcula lo esperado (`inicial + ventas - gastos - devoluciones`) y se guarda la conciliación (`shift_reconciliations`) con la diferencia.
-- **Anulación (`sale_voids`)**: repone el stock. La venta de una caja abierta solo la anula su dueño. Un `SELLER` solo anula ventas de sus cajas.
+- **Anulación (`sale_voids`)**: repone el stock. Un `SELLER` solo anula sus propias ventas; `ADMIN`, cualquiera.
 - **Devolución**: si la venta se anuló con su caja **ya cerrada**, el dinero salió con esa caja. Se devuelve como gasto de la caja abierta (`POST /shift/:id/expenses` con `sale_void_id`), una sola vez y sin superar el total.
 
 ## Cómo ejecutarlo
@@ -119,6 +118,8 @@ npm run dev             # http://localhost:3000/api
 | `docker compose down -v` | Detiene MariaDB y **borra todos los datos** |
 
 El contenedor toma `DB_PORT`, `DB_PASSWORD` y `DB_NAME` del `.env`, así que la API y la base de datos siempre usan los mismos valores.
+
+`STORE_TIMEZONE` (por defecto `America/La_Paz`) marca dónde empieza y termina el día de la tienda: las ventas de hoy, la fecha de una compra y los filtros por fecha. Así no depende de la hora del servidor.
 
 ### Formato
 

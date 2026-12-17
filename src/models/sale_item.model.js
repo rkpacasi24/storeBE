@@ -23,6 +23,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,
       },
+      // Purchase price when sold; null if the product had none.
+      unit_cost: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: true,
+      },
       subtotal: {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,
