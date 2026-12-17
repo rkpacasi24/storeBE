@@ -31,6 +31,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.INTEGER,
         allowNull: true,
       },
+      // Made by a purchase paid from the register: voiding the purchase removes it.
+      purchase_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
     },
     {
       tableName: "shift_expenses",
@@ -45,6 +50,7 @@ module.exports = (sequelize, DataTypes) => {
     ShiftExpense.belongsTo(models.User, { foreignKey: "user_id", as: "user" });
     ShiftExpense.belongsTo(models.PaymentMethod, { foreignKey: "payment_method_code", as: "paymentMethod" });
     ShiftExpense.belongsTo(models.SaleVoid, { foreignKey: "sale_void_id", as: "saleVoid" });
+    ShiftExpense.belongsTo(models.Purchase, { foreignKey: "purchase_id", as: "purchase" });
   };
 
   return ShiftExpense;

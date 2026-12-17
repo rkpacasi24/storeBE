@@ -76,18 +76,20 @@ exports.index = async (req, res) => {
         limit,
         offset,
       }),
-      ShiftExpense.findAll({ where, attributes: ["amount", "sale_void_id"], raw: true }),
+      ShiftExpense.findAll({ where, attributes: ["amount", "sale_void_id", "purchase_id"], raw: true }),
     ]);
 
     const sum = (list) => list.reduce((acc, row) => acc + toCents(row.amount), 0);
-    const expenses = sum(all.filter((row) => row.sale_void_id === null));
+    const expenses = sum(all.filter((row) => row.sale_void_id === null && row.purchase_id === null));
     const refunds = sum(all.filter((row) => row.sale_void_id !== null));
+    const purchases = sum(all.filter((row) => row.purchase_id !== null));
 
     const body = paginated({ data: rows.map(shiftExpenseDecorator), total: count, page, limit });
     body.totals = {
       expenses: centsToNumber(expenses),
       refunds: centsToNumber(refunds),
-      total: centsToNumber(expenses + refunds),
+      purchases: centsToNumber(purchases),
+      total: centsToNumber(expenses + refunds + purchases),
     };
     return res.status(200).json(body);
   } catch (error) {
@@ -105,6 +107,7 @@ exports.destroy = async (req, res) => {
         lock: transaction.LOCK.UPDATE,
       });
       if (!found) throw ShiftErrors.expenseNotFound();
+      if (found.purchase_id !== null) throw ShiftErrors.purchaseExpense();
       if (!ShiftService.isAdmin(req.user) && found.user_id !== req.user.id) throw ShiftErrors.expenseOfOtherUser();
       await found.destroy({ transaction });
       return found;

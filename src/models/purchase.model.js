@@ -30,6 +30,12 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,
       },
+      // Method of the register it was paid with (CASH, QR): it made a shift expense.
+      // Null when paid outside the register.
+      register_payment_method_code: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+      },
       status: {
         type: DataTypes.ENUM(...PURCHASE_STATUSES),
         allowNull: false,
@@ -61,6 +67,7 @@ module.exports = (sequelize, DataTypes) => {
     Purchase.belongsTo(models.User, { foreignKey: "user_id", as: "user" });
     Purchase.belongsTo(models.User, { foreignKey: "voided_by", as: "voidedBy" });
     Purchase.hasMany(models.PurchaseItem, { foreignKey: "purchase_id", as: "items" });
+    Purchase.hasOne(models.ShiftExpense, { foreignKey: "purchase_id", as: "registerExpense" });
   };
 
   return Purchase;

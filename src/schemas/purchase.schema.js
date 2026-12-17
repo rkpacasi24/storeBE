@@ -1,5 +1,6 @@
 const Joi = require("joi");
 const { today } = require("../utils/date.utils");
+const { PURCHASE_PAID_OUTSIDE, REGISTER_PAYMENT_METHODS } = require("../constants/sales");
 
 const id = () => Joi.number().integer().positive();
 const date = () => Joi.date().iso().raw();
@@ -11,6 +12,12 @@ const createPurchaseSchema = Joi.object({
     .custom((value, helpers) => (value.toISOString().slice(0, 10) > today() ? helpers.error("date.future") : value))
     .messages({ "date.future": "The purchase date cannot be in the future." }),
   note: Joi.string().trim().max(255).allow("", null),
+  // Paid from the open register (CASH or QR): it becomes an expense of that shift.
+  paid_with: Joi.string()
+    .trim()
+    .uppercase()
+    .valid(PURCHASE_PAID_OUTSIDE, ...REGISTER_PAYMENT_METHODS)
+    .default(PURCHASE_PAID_OUTSIDE),
   items: Joi.array()
     .items(
       Joi.object({

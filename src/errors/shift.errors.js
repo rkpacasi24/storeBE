@@ -11,6 +11,8 @@ module.exports = {
     new HttpError(422, `Unknown or inactive payment methods: ${codes.join(", ")}`, { codes }),
   missingPaymentMethods: (missing) => new HttpError(422, "All active payment methods must be reported", { missing }),
   expenseNotFound: () => new HttpError(404, "Expense not found"),
+  purchaseExpense: () =>
+    new HttpError(409, "This expense was made by a purchase: void the purchase instead", { code: "PURCHASE_EXPENSE" }),
   expenseOfOtherUser: () =>
     new HttpError(403, "Only the user who registered the expense or an administrator can delete it"),
 };

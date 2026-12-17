@@ -65,9 +65,9 @@ Todas las rutas empiezan con `/api`.
 | | `DELETE` | `/supplier/:id` | Desactivar (solo `ADMIN`) |
 | | `PUT` | `/supplier/:id/restore` | Reactivar (solo `ADMIN`) |
 | Compras | `GET` | `/purchase` | Listar, de la más nueva a la más vieja (`supplier_id`, `from`, `to` en `YYYY-MM-DD`); solo `ADMIN` |
-| | `POST` | `/purchase` | Registrar: proveedor, fecha (por defecto hoy), nota y productos con unidades, total pagado y vencimiento. Suma el stock y actualiza el costo (solo `ADMIN`) |
+| | `POST` | `/purchase` | Registrar: proveedor, fecha (por defecto hoy), nota y productos con unidades, total pagado y vencimiento. Suma el stock y actualiza el costo. Con `paid_with` (`OUTSIDE` por defecto, `CASH` o `QR`) se paga con la caja abierta (solo `ADMIN`) |
 | | `GET` | `/purchase/:id` | Ver una compra con sus productos (solo `ADMIN`) |
-| | `PUT` | `/purchase/:id/void` | Anular con motivo; resta el stock si alcanza (solo `ADMIN`) |
+| | `PUT` | `/purchase/:id/void` | Anular con motivo; resta el stock si alcanza y, si su caja sigue abierta, borra su gasto (solo `ADMIN`) |
 | Métodos de pago | `GET` | `/payment-method` | Métodos activos (`CASH`, `QR`) |
 | Caja | `POST` | `/shift/open` | Abrir la caja de la tienda; sin `initial_balance` usa el efectivo contado en el último cierre (si ya hay una abierta, la devuelve) |
 | | `GET` | `/shift/active` | Caja abierta de la tienda con sus totales y las ventas de hoy (`today.sales`, `today.my_sales`); sin caja, 404 con `last_close_balance` (efectivo) |
@@ -92,6 +92,7 @@ Todas las rutas de caja y ventas piden sesión (`Authorization: Bearer <token>`)
 - **Cierre**: se informa el monto contado de cada método activo. Por método se calcula lo esperado (`inicial + ventas - gastos - devoluciones`) y se guarda la conciliación (`shift_reconciliations`) con la diferencia.
 - **Anulación (`sale_voids`)**: repone el stock. Un `SELLER` solo anula sus propias ventas; `ADMIN`, cualquiera.
 - **Devolución**: si la venta se anuló con su caja **ya cerrada**, el dinero salió con esa caja. Se devuelve como gasto de la caja abierta (`POST /shift/:id/expenses` con `sale_void_id`), una sola vez y sin superar el total.
+- **Compra pagada con la caja**: con `paid_with: "CASH"` (efectivo del cajón) o `"QR"` (cuenta QR de la tienda) la compra crea en la caja abierta un gasto por el total en ese método ("Compra #N – Proveedor", `purchase_id`); compra y gasto se guardan juntos, y sin caja abierta no se puede (`REGISTER_CLOSED`). En los totales de la caja sale aparte (`purchases`) y no es un gasto vario para la ganancia. Ese gasto no se borra desde la caja (`PURCHASE_EXPENSE`): se anula la compra. Al anularla, el gasto se borra si su caja sigue abierta; si ya se cerró, queda.
 - **Ventas y ganancia** (solo `ADMIN`): ventas = lo vendido en ventas válidas; ganancia = precio de venta − precio de compra guardado en cada producto vendido (`unit_cost`); ganancia final = ganancia − gastos. No restan las compras a proveedores ni las devoluciones. Los productos sin precio de compra suman en ventas pero no en ganancia (`without_cost`). `GET /shift/:id` y el cierre traen `profit` con el desglose por vendedor; `GET /shift/active` trae `today.profit`; `GET /report/daily` da lo mismo por cada día según la fecha de la venta.
 
 ## Cómo ejecutarlo
