@@ -74,7 +74,7 @@ Todas las rutas empiezan con `/api`.
 | | `GET` | `/shift` | Listar cajas (`status`, `user_id`, `from`, `to`, `has_discrepancy`); `SELLER` solo ve la abierta |
 | | `GET` | `/shift/:id` | Detalle con totales y conciliación |
 | | `POST` | `/shift/:id/close` | Cerrar (solo `ADMIN`): monto contado por cada método activo |
-| | `GET` | `/shift/:id/sales` | Ventas de la caja (`status=VALID\|VOIDED\|ALL`) |
+| | `GET` | `/shift/:id/sales` | Ventas de la caja (`status=VALID\|VOIDED\|ALL`, `user_id`) |
 | | `GET` `POST` | `/shift/:id/expenses` | Gastos y devoluciones de la caja |
 | | `DELETE` | `/shift/:id/expenses/:expenseId` | Eliminar un gasto (caja abierta; quien lo registró o `ADMIN`) |
 | Ventas | `POST` | `/sale` | Vender en la caja abierta (varios productos, descuenta stock) |

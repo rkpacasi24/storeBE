@@ -30,6 +30,7 @@ const listShiftSalesSchema = Joi.object({
     .uppercase()
     .valid(...SALE_STATUSES, "ALL")
     .default("ALL"),
+  user_id: Joi.number().integer().positive(),
 });
 
 const listVoidedSalesSchema = Joi.object({

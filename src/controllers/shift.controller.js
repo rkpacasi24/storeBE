@@ -135,7 +135,11 @@ exports.sales = async (req, res) => {
     const shift = await ShiftService.findVisibleShift(req.user, Number(req.params.id));
     const query = req.validatedQuery;
     const { page, limit, offset } = parsePagination(query, 20);
-    const where = { shift_id: shift.id, ...(query.status !== "ALL" && { status: query.status }) };
+    const where = {
+      shift_id: shift.id,
+      ...(query.status !== "ALL" && { status: query.status }),
+      ...(query.user_id && { user_id: query.user_id }),
+    };
 
     const [total, rows] = await Promise.all([
       Sale.count({ where }),

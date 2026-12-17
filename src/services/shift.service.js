@@ -59,7 +59,7 @@ const sumByMethod = (rows) => Object.fromEntries(rows.map((row) => [row.payment_
  * of the shift that pays it back.
  */
 const getShiftTotals = async (shift, transaction) => {
-  const [sales, expenses, voided] = await Promise.all([
+  const [sales, expenses, voided, activeMethods] = await Promise.all([
     Sale.findAll({
       attributes: ["payment_method_code", [fn("COALESCE", fn("SUM", col("total_amount")), 0), "total"]],
       where: {
@@ -97,6 +97,7 @@ const getShiftTotals = async (shift, transaction) => {
       raw: true,
       transaction,
     }),
+    getActivePaymentMethods(transaction),
   ]);
 
   const salesByMethod = sumByMethod(sales);
@@ -115,6 +116,8 @@ const getShiftTotals = async (shift, transaction) => {
     ]),
   ].sort();
 
+  // A method no longer in use (CARD in old shifts) is left out unless it moved money.
+  const activeCodes = activeMethods.map((method) => method.code);
   const methods = codes.map((code) => {
     const initial = initialByMethod[code] || 0;
     const salesTotal = salesByMethod[code] || 0;
@@ -129,8 +132,16 @@ const getShiftTotals = async (shift, transaction) => {
       expected: initial + salesTotal - expensesTotal - refundsTotal,
     };
   });
+  const shown = methods.filter(
+    (method) =>
+      activeCodes.includes(method.payment_method_code) ||
+      method.initial ||
+      method.sales ||
+      method.expenses ||
+      method.refunds
+  );
 
-  return { methods, voided: { count: Number(voided?.count || 0), total: toCents(voided?.total) } };
+  return { methods: shown, voided: { count: Number(voided?.count || 0), total: toCents(voided?.total) } };
 };
 
 // Same totals with every amount as a number, for the API.
