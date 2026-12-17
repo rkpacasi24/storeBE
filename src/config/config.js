@@ -17,6 +17,9 @@ const config = {
     name: process.env.DB_NAME || "store",
   },
 
+  // Where "today" starts and ends: the server may run in another zone (UTC in most hosts).
+  timezone: process.env.STORE_TIMEZONE || "America/La_Paz",
+
   jwt: {
     secret: process.env.JWT_SECRET || "supersecret",
     expiresIn: process.env.JWT_EXPIRES_IN || "1d",

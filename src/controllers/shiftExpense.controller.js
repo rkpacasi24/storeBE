@@ -1,4 +1,4 @@
-const { sequelize, Shift, ShiftExpense, SaleVoid } = require("../models");
+const { sequelize, Shift, ShiftExpense, SaleVoid, User } = require("../models");
 const ShiftService = require("../services/shift.service");
 const { loadRefund } = require("../services/sale.service");
 const ShiftErrors = require("../errors/shift.errors");
@@ -9,11 +9,15 @@ const { parsePagination, paginated } = require("../utils/pagination.utils");
 const { SHIFT_STATUS_OPEN } = require("../constants/sales");
 const { toCents, centsToNumber, centsToStorage } = require("../utils/money.utils");
 
-// The open shift `id` of `user`, locked against a concurrent close.
-const lockOwnOpenShift = async (user, id, transaction) => {
+const expenseIncludes = () => [
+  { model: SaleVoid, as: "saleVoid" },
+  { model: User, as: "user", attributes: ["id", "name"], paranoid: false },
+];
+
+// The store's open shift `id`, locked against a concurrent close.
+const lockOpenShift = async (id, transaction) => {
   const shift = await Shift.findByPk(id, { transaction, lock: transaction.LOCK.SHARE });
   if (!shift) throw ShiftErrors.notFound();
-  if (!ShiftService.isShiftOwner(user, shift)) throw ShiftErrors.notOwner();
   if (shift.status !== SHIFT_STATUS_OPEN) throw ShiftErrors.notOpen();
   return shift;
 };
@@ -22,7 +26,7 @@ exports.store = async (req, res) => {
   try {
     const value = req.body;
     const expense = await sequelize.transaction(async (transaction) => {
-      const shift = await lockOwnOpenShift(req.user, Number(req.params.id), transaction);
+      const shift = await lockOpenShift(Number(req.params.id), transaction);
 
       const activeMethods = await ShiftService.getActivePaymentMethods(transaction);
       ShiftService.assertActiveMethods([value.payment_method_code], activeMethods);
@@ -34,6 +38,7 @@ exports.store = async (req, res) => {
       return ShiftExpense.create(
         {
           shift_id: shift.id,
+          user_id: req.user.id,
           payment_method_code: value.payment_method_code,
           amount: centsToStorage(toCents(value.amount)),
           description: refund ? refund.description : value.description,
@@ -43,7 +48,7 @@ exports.store = async (req, res) => {
       );
     });
 
-    const full = await ShiftExpense.findByPk(expense.id, { include: [{ model: SaleVoid, as: "saleVoid" }] });
+    const full = await ShiftExpense.findByPk(expense.id, { include: expenseIncludes() });
     return res.status(201).json({ data: shiftExpenseDecorator(full) });
   } catch (error) {
     // uq_shift_expenses_sale_void: the same void refunded twice at once.
@@ -63,7 +68,7 @@ exports.index = async (req, res) => {
     const [{ count, rows }, all] = await Promise.all([
       ShiftExpense.findAndCountAll({
         where,
-        include: [{ model: SaleVoid, as: "saleVoid" }],
+        include: expenseIncludes(),
         order: [
           ["created_at", "DESC"],
           ["id", "DESC"],
@@ -93,13 +98,14 @@ exports.index = async (req, res) => {
 exports.destroy = async (req, res) => {
   try {
     const expense = await sequelize.transaction(async (transaction) => {
-      const shift = await lockOwnOpenShift(req.user, Number(req.params.id), transaction);
+      const shift = await lockOpenShift(Number(req.params.id), transaction);
       const found = await ShiftExpense.findOne({
         where: { id: Number(req.params.expenseId), shift_id: shift.id },
         transaction,
         lock: transaction.LOCK.UPDATE,
       });
       if (!found) throw ShiftErrors.expenseNotFound();
+      if (!ShiftService.isAdmin(req.user) && found.user_id !== req.user.id) throw ShiftErrors.expenseOfOtherUser();
       await found.destroy({ transaction });
       return found;
     });

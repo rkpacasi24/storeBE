@@ -11,6 +11,10 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.INTEGER,
         allowNull: false,
       },
+      user_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+      },
       payment_method_code: {
         type: DataTypes.STRING(10),
         allowNull: false,
@@ -38,6 +42,7 @@ module.exports = (sequelize, DataTypes) => {
 
   ShiftExpense.associate = (models) => {
     ShiftExpense.belongsTo(models.Shift, { foreignKey: "shift_id", as: "shift" });
+    ShiftExpense.belongsTo(models.User, { foreignKey: "user_id", as: "user" });
     ShiftExpense.belongsTo(models.PaymentMethod, { foreignKey: "payment_method_code", as: "paymentMethod" });
     ShiftExpense.belongsTo(models.SaleVoid, { foreignKey: "sale_void_id", as: "saleVoid" });
   };

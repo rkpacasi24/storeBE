@@ -2,7 +2,7 @@ const { sequelize, Sale, SaleItem, SaleVoid, Shift, ShiftExpense, Product, Payme
 const SaleErrors = require("../errors/sale.errors");
 const ShiftErrors = require("../errors/shift.errors");
 const { SHIFT_STATUS_OPEN, SALE_STATUS_VALID, SALE_STATUS_VOIDED } = require("../constants/sales");
-const { isAdmin, isShiftOwner, assertActiveMethods, getActivePaymentMethods } = require("./shift.service");
+const { isAdmin, findOpenShift, assertActiveMethods, getActivePaymentMethods } = require("./shift.service");
 const { toCents, centsToStorage } = require("../utils/money.utils");
 const { isVoidedOutsideShift } = require("../utils/sale.utils");
 
@@ -28,7 +28,9 @@ const saleIncludes = () => [
 
 const findFullSale = (id) => Sale.findByPk(id, { include: saleIncludes() });
 
-const canViewSale = (user, sale) => isAdmin(user) || isShiftOwner(user, sale.shift);
+// ADMIN sees every sale; others the sales of the open register and their own.
+const isOwnSale = (user, sale) => sale.user_id === user.id;
+const canViewSale = (user, sale) => isAdmin(user) || isOwnSale(user, sale) || sale.shift?.status === SHIFT_STATUS_OPEN;
 
 const findVisibleSale = async (user, id) => {
   const sale = await findFullSale(id);
@@ -38,8 +40,9 @@ const findVisibleSale = async (user, id) => {
 };
 
 /**
- * Registers a sale in the open shift of `user`, at catalog prices, and takes the
- * quantities out of stock. All or nothing: one invalid item stops the whole sale.
+ * Registers a sale of `user` in the store's open shift, at catalog prices, keeps the
+ * purchase price of each product for the profit, and takes the quantities out of
+ * stock. All or nothing: one invalid item stops the whole sale.
  */
 const createSale = async (user, { payment_method_code, payment_reference, items }) => {
   const activeMethods = await getActivePaymentMethods();
@@ -48,11 +51,7 @@ const createSale = async (user, { payment_method_code, payment_reference, items 
   const saleId = await sequelize.transaction(async (transaction) => {
     // SHARE: closing the shift (FOR UPDATE) waits for this sale, and this sale
     // waits for a close already in progress, then sees the shift closed.
-    const shift = await Shift.findOne({
-      where: { user_id: user.id, status: SHIFT_STATUS_OPEN },
-      transaction,
-      lock: transaction.LOCK.SHARE,
-    });
+    const shift = await findOpenShift({ transaction, lock: transaction.LOCK.SHARE });
     if (!shift) throw ShiftErrors.required();
 
     // FOR UPDATE on the products: two sales of the last unit cannot both pass the stock check.
@@ -104,6 +103,7 @@ const createSale = async (user, { payment_method_code, payment_reference, items 
           product_id: product.id,
           quantity: item.quantity,
           unit_price: centsToStorage(unitPrice),
+          unit_cost: product.base_price === null ? null : centsToStorage(toCents(product.base_price)),
           subtotal: centsToStorage(subtotal),
         },
         { transaction }
@@ -118,11 +118,8 @@ const createSale = async (user, { payment_method_code, payment_reference, items 
 };
 
 /**
- * Voids a sale and puts its products back in stock.
- *
- * - Sale of an open shift of someone else: only that user may void it, admin included,
- *   because the money is in their drawer.
- * - A SELLER only voids sales of their own shifts; an ADMIN any other.
+ * Voids a sale and puts its products back in stock. A SELLER only voids their own
+ * sales; an ADMIN any of them.
  */
 const voidSale = async (user, id, { reason_voided }) => {
   await sequelize.transaction(async (transaction) => {
@@ -133,10 +130,7 @@ const voidSale = async (user, id, { reason_voided }) => {
     if (!shift) throw SaleErrors.notFound();
 
     // Access first, so the state of a sale the user cannot touch is not revealed.
-    if (shift.status === SHIFT_STATUS_OPEN && !isShiftOwner(user, shift)) {
-      throw SaleErrors.shiftOfOtherUser();
-    }
-    if (!isAdmin(user) && !isShiftOwner(user, shift)) throw SaleErrors.forbidden();
+    if (!isAdmin(user) && !isOwnSale(user, sale)) throw SaleErrors.forbidden();
     if (sale.status === SALE_STATUS_VOIDED) throw SaleErrors.alreadyVoided();
 
     const items = await SaleItem.findAll({

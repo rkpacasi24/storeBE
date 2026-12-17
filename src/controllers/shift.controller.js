@@ -6,6 +6,7 @@ const shiftDecorator = require("../decorators/shift.decorator");
 const saleDecorator = require("../decorators/sale.decorator");
 const { sendError } = require("../utils/response.utils");
 const { parsePagination, paginated } = require("../utils/pagination.utils");
+const { startOfDay, endOfDay } = require("../utils/date.utils");
 
 // Sales that count in a shift: valid ones, and those voided after it closed
 // (they were valid when the drawer was counted). Same rule as getShiftTotals.
@@ -19,6 +20,12 @@ const TOTAL_SALES_SQL = `(
     ))
 )`;
 
+// Who opened and who closed the shift.
+const userIncludes = () => [
+  { model: User, as: "user", attributes: ["id", "name"], paranoid: false },
+  { model: User, as: "closedBy", attributes: ["id", "name"], paranoid: false },
+];
+
 exports.open = async (req, res) => {
   try {
     const { shift, created } = await ShiftService.openShift(req.user, req.body);
@@ -30,13 +37,26 @@ exports.open = async (req, res) => {
   }
 };
 
+// The store's open shift with its totals and today's sales. Without one, what was
+// counted at the last close, to propose it as the next initial balance.
 exports.active = async (req, res) => {
   try {
-    const shift = await ShiftService.findActiveShift(req.user.id);
-    if (!shift) return res.status(404).json({ active: false, message: "No open shift" });
+    const shift = await ShiftService.findOpenShift({ include: userIncludes() });
+    if (!shift) {
+      return res.status(404).json({
+        active: false,
+        message: "No open shift",
+        last_close_balance: await ShiftService.getLastCloseBalance(),
+      });
+    }
 
-    const totals = ShiftService.totalsToResponse(await ShiftService.getShiftTotals(shift));
-    return res.status(200).json({ active: true, data: shiftDecorator(shift, { totals }) });
+    const [totals, today] = await Promise.all([
+      ShiftService.getShiftTotals(shift),
+      ShiftService.getTodaySales(req.user),
+    ]);
+    return res
+      .status(200)
+      .json({ active: true, data: shiftDecorator(shift, { totals: ShiftService.totalsToResponse(totals), today }) });
   } catch (error) {
     return sendError(res, error, "Error checking the open shift", "SHIFT_ACTIVE_FAILED");
   }
@@ -63,20 +83,20 @@ exports.index = async (req, res) => {
     if (query.user_id) where.user_id = query.user_id;
     if (query.has_discrepancy === true) where.total_discrepancy = { [Op.ne]: 0 };
     if (query.has_discrepancy === false) where.total_discrepancy = 0;
-    // Dates are taken as UTC days: the store has no timezone setting yet.
+    // Days of the store's time zone.
     if (query.from || query.to) {
       where.start_datetime = {
-        ...(query.from && { [Op.gte]: new Date(`${query.from}T00:00:00Z`) }),
-        ...(query.to && { [Op.lte]: new Date(`${query.to}T23:59:59.999Z`) }),
+        ...(query.from && { [Op.gte]: startOfDay(query.from) }),
+        ...(query.to && { [Op.lt]: endOfDay(query.to) }),
       };
     }
 
-    // A SELLER only ever sees their own shifts, whatever user_id says.
+    // A SELLER only sees the open shift: the history of closes is for ADMIN.
     const scopedWhere = ShiftService.visibleShiftsWhere(req.user, where);
     const { rows, count } = await Shift.findAndCountAll({
       where: scopedWhere,
       attributes: { include: [[sequelize.literal(TOTAL_SALES_SQL), "total_sales"]] },
-      include: [{ model: User, as: "user", attributes: ["id", "name"], paranoid: false }],
+      include: userIncludes(),
       order: [["start_datetime", "DESC"]],
       limit,
       offset,
@@ -92,13 +112,12 @@ exports.index = async (req, res) => {
 
 exports.show = async (req, res) => {
   try {
-    const shift = await ShiftService.findVisibleShift(req.user, Number(req.params.id));
-    const [user, reconciliations, totals] = await Promise.all([
-      User.findByPk(shift.user_id, { attributes: ["id", "name"], paranoid: false }),
-      ShiftReconciliation.findAll({ where: { shift_id: shift.id }, order: [["payment_method_code", "ASC"]] }),
-      ShiftService.getShiftTotals(shift),
+    const visible = await ShiftService.findVisibleShift(req.user, Number(req.params.id));
+    const [shift, reconciliations, totals] = await Promise.all([
+      Shift.findByPk(visible.id, { include: userIncludes() }),
+      ShiftReconciliation.findAll({ where: { shift_id: visible.id }, order: [["payment_method_code", "ASC"]] }),
+      ShiftService.getShiftTotals(visible),
     ]);
-    shift.user = user;
 
     return res.status(200).json({
       data: shiftDecorator(shift, {
@@ -116,7 +135,11 @@ exports.sales = async (req, res) => {
     const shift = await ShiftService.findVisibleShift(req.user, Number(req.params.id));
     const query = req.validatedQuery;
     const { page, limit, offset } = parsePagination(query, 20);
-    const where = { shift_id: shift.id, ...(query.status !== "ALL" && { status: query.status }) };
+    const where = {
+      shift_id: shift.id,
+      ...(query.status !== "ALL" && { status: query.status }),
+      ...(query.user_id && { user_id: query.user_id }),
+    };
 
     const [total, rows] = await Promise.all([
       Sale.count({ where }),

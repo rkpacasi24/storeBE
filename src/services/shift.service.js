@@ -2,21 +2,27 @@ const { fn, col, Op } = require("sequelize");
 const { sequelize, Shift, Sale, ShiftExpense, ShiftReconciliation, PaymentMethod } = require("../models");
 const ShiftErrors = require("../errors/shift.errors");
 const { ROLE_ADMIN } = require("../constants/roles");
-const { SHIFT_STATUS_OPEN, SHIFT_STATUS_CLOSED, SALE_STATUS_VALID, SALE_STATUS_VOIDED } = require("../constants/sales");
-const { toCents, centsToStorage, centsToNumber } = require("../utils/money.utils");
+const {
+  SHIFT_STATUS_OPEN,
+  SHIFT_STATUS_CLOSED,
+  SALE_STATUS_VALID,
+  SALE_STATUS_VOIDED,
+  CARRIED_OVER_METHODS,
+} = require("../constants/sales");
+const { toCents, centsToStorage, centsToNumber, toAmount } = require("../utils/money.utils");
+const { today, startOfDay } = require("../utils/date.utils");
 
 // ── Access ──────────────────────────────────────────────────────────────────
-// ADMIN sees every shift; a SELLER only their own. Only the owner operates a shift
-// (sells, adds expenses, closes it), whatever their role.
+// The register belongs to the store: there is one open shift at a time, and every
+// role sells and adds expenses in it. Closed shifts (the history of closes) are for
+// ADMIN only, and only ADMIN closes the open one.
 
 const isAdmin = (user) => user.role === ROLE_ADMIN;
 
-const isShiftOwner = (user, shift) => shift.user_id === user.id;
-
-const canViewShift = (user, shift) => isAdmin(user) || isShiftOwner(user, shift);
+const canViewShift = (user, shift) => isAdmin(user) || shift.status === SHIFT_STATUS_OPEN;
 
 // Where clause limited to what `user` may see.
-const visibleShiftsWhere = (user, where = {}) => (isAdmin(user) ? where : { ...where, user_id: user.id });
+const visibleShiftsWhere = (user, where = {}) => (isAdmin(user) ? where : { ...where, status: SHIFT_STATUS_OPEN });
 
 const findVisibleShift = async (user, id) => {
   const shift = await Shift.findByPk(id);
@@ -27,8 +33,7 @@ const findVisibleShift = async (user, id) => {
   return shift;
 };
 
-const findActiveShift = (userId, options = {}) =>
-  Shift.findOne({ where: { user_id: userId, status: SHIFT_STATUS_OPEN }, ...options });
+const findOpenShift = (options = {}) => Shift.findOne({ where: { status: SHIFT_STATUS_OPEN }, ...options });
 
 // ── Payment methods ─────────────────────────────────────────────────────────
 
@@ -54,7 +59,7 @@ const sumByMethod = (rows) => Object.fromEntries(rows.map((row) => [row.payment_
  * of the shift that pays it back.
  */
 const getShiftTotals = async (shift, transaction) => {
-  const [sales, expenses, voided] = await Promise.all([
+  const [sales, expenses, voided, activeMethods] = await Promise.all([
     Sale.findAll({
       attributes: ["payment_method_code", [fn("COALESCE", fn("SUM", col("total_amount")), 0), "total"]],
       where: {
@@ -92,6 +97,7 @@ const getShiftTotals = async (shift, transaction) => {
       raw: true,
       transaction,
     }),
+    getActivePaymentMethods(transaction),
   ]);
 
   const salesByMethod = sumByMethod(sales);
@@ -110,6 +116,8 @@ const getShiftTotals = async (shift, transaction) => {
     ]),
   ].sort();
 
+  // A method no longer in use (CARD in old shifts) is left out unless it moved money.
+  const activeCodes = activeMethods.map((method) => method.code);
   const methods = codes.map((code) => {
     const initial = initialByMethod[code] || 0;
     const salesTotal = salesByMethod[code] || 0;
@@ -124,8 +132,16 @@ const getShiftTotals = async (shift, transaction) => {
       expected: initial + salesTotal - expensesTotal - refundsTotal,
     };
   });
+  const shown = methods.filter(
+    (method) =>
+      activeCodes.includes(method.payment_method_code) ||
+      method.initial ||
+      method.sales ||
+      method.expenses ||
+      method.refunds
+  );
 
-  return { methods, voided: { count: Number(voided?.count || 0), total: toCents(voided?.total) } };
+  return { methods: shown, voided: { count: Number(voided?.count || 0), total: toCents(voided?.total) } };
 };
 
 // Same totals with every amount as a number, for the API.
@@ -149,24 +165,81 @@ const totalsToResponse = ({ methods, voided }) => {
   };
 };
 
+// ── Today ───────────────────────────────────────────────────────────────────
+
+/**
+ * Valid sales made today in the whole store and by `user`, whatever shift they
+ * went to: a shift may stay open for several days.
+ */
+const getTodaySales = async (user) => {
+  const rows = await Sale.findAll({
+    attributes: [
+      "user_id",
+      [fn("COUNT", col("id")), "count"],
+      [fn("COALESCE", fn("SUM", col("total_amount")), 0), "total"],
+    ],
+    where: { status: SALE_STATUS_VALID, created_at: { [Op.gte]: startOfDay(today()) } },
+    group: ["user_id"],
+    raw: true,
+  });
+  const summary = (list) => ({
+    count: list.reduce((acc, row) => acc + Number(row.count), 0),
+    total: centsToNumber(list.reduce((acc, row) => acc + toCents(row.total), 0)),
+  });
+  return { sales: summary(rows), my_sales: summary(rows.filter((row) => row.user_id === user.id)) };
+};
+
 // ── Open / close ────────────────────────────────────────────────────────────
 
 /**
- * Opens a shift for `user` with an initial balance for every active method
- * (methods left out start at 0). If the user already has one open, returns it:
- * `created` tells both cases apart.
+ * What was counted at the last close in the methods whose money stays in the store
+ * (CARRIED_OVER_METHODS), to open the next shift with it. Null when no shift was
+ * ever closed with a count.
+ */
+const getLastCloseBalance = async () => {
+  const last = await Shift.findOne({
+    where: { status: SHIFT_STATUS_CLOSED },
+    order: [
+      ["end_datetime", "DESC"],
+      ["id", "DESC"],
+    ],
+  });
+  if (!last) return null;
+  const activeCodes = (await getActivePaymentMethods()).map((method) => method.code);
+  const reconciliations = await ShiftReconciliation.findAll({
+    where: {
+      shift_id: last.id,
+      payment_method_code: activeCodes.filter((code) => CARRIED_OVER_METHODS.includes(code)),
+    },
+    order: [["payment_method_code", "ASC"]],
+  });
+  if (!reconciliations.length) return null;
+  return reconciliations.map((item) => ({
+    payment_method_code: item.payment_method_code,
+    amount: toAmount(item.physical_reported_amount),
+  }));
+};
+
+/**
+ * Opens the store's shift, by any role, with an initial balance for every active
+ * method (methods left out start at 0). Without `initial_balance` it opens with the
+ * cash counted at the last close, and the other methods at 0. If a shift is already open, returns it: `created`
+ * tells both cases apart.
  */
 const openShift = async (user, { initial_balance }) => {
-  const existing = await findActiveShift(user.id);
+  const existing = await findOpenShift();
   if (existing) return { shift: existing, created: false };
 
-  const activeMethods = await getActivePaymentMethods();
-  assertActiveMethods(
-    initial_balance.map((item) => item.payment_method_code),
-    activeMethods
-  );
+  const [activeMethods, previous] = await Promise.all([getActivePaymentMethods(), getLastCloseBalance()]);
+  if (initial_balance) {
+    assertActiveMethods(
+      initial_balance.map((item) => item.payment_method_code),
+      activeMethods
+    );
+  }
 
-  const provided = Object.fromEntries(initial_balance.map((item) => [item.payment_method_code, toCents(item.amount)]));
+  const source = initial_balance ?? previous ?? [];
+  const provided = Object.fromEntries(source.map((item) => [item.payment_method_code, toCents(item.amount)]));
   const normalizedBalance = activeMethods.map((method) => ({
     payment_method_code: method.code,
     amount: centsToNumber(provided[method.code] || 0),
@@ -178,27 +251,28 @@ const openShift = async (user, { initial_balance }) => {
       status: SHIFT_STATUS_OPEN,
       start_datetime: new Date(),
       initial_balance: normalizedBalance,
+      previous_balance: previous,
     });
     return { shift, created: true };
   } catch (error) {
-    // Two opens at the same time: uq_shifts_open_user lets one through.
+    // Two opens at the same time: uq_shifts_single_open lets one through.
     if (error.name === "SequelizeUniqueConstraintError") {
-      return { shift: await findActiveShift(user.id), created: false };
+      return { shift: await findOpenShift(), created: false };
     }
     throw error;
   }
 };
 
 /**
- * Closes the open shift `id` of `user`: every active payment method must be
+ * Closes the open shift `id`, by ADMIN only: every active payment method must be
  * counted, and each one gets a reconciliation (counted vs. expected).
  */
 const closeShift = async (user, id, { report, closing_notes }) =>
   sequelize.transaction(async (transaction) => {
+    if (!isAdmin(user)) throw ShiftErrors.closeAdminOnly();
     // FOR UPDATE: a sale or expense being written waits, so the totals below are final.
     const shift = await Shift.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!shift) throw ShiftErrors.notFound();
-    if (!isShiftOwner(user, shift)) throw ShiftErrors.notOwner();
     if (shift.status !== SHIFT_STATUS_OPEN) throw ShiftErrors.notOpen();
 
     const activeMethods = await getActivePaymentMethods(transaction);
@@ -243,6 +317,7 @@ const closeShift = async (user, id, { report, closing_notes }) =>
       {
         status: SHIFT_STATUS_CLOSED,
         end_datetime: new Date(),
+        closed_by: user.id,
         total_discrepancy: centsToStorage(totalDiscrepancy),
         closing_notes: closing_notes || null,
       },
@@ -254,15 +329,16 @@ const closeShift = async (user, id, { report, closing_notes }) =>
 
 module.exports = {
   isAdmin,
-  isShiftOwner,
   canViewShift,
   visibleShiftsWhere,
   findVisibleShift,
-  findActiveShift,
+  findOpenShift,
   getActivePaymentMethods,
   assertActiveMethods,
   getShiftTotals,
   totalsToResponse,
+  getTodaySales,
+  getLastCloseBalance,
   openShift,
   closeShift,
 };

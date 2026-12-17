@@ -9,6 +9,7 @@ const shiftExpenseDecorator = (expense) => ({
   is_refund: expense.sale_void_id !== null,
   sale_void_id: expense.sale_void_id,
   sale_id: expense.saleVoid?.sale_id ?? null,
+  user: expense.user ? { id: expense.user.id, name: expense.user.name } : null,
   created_at: expense.created_at,
 });
 
