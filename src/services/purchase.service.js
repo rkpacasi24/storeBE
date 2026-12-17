@@ -2,8 +2,8 @@ const { Op } = require("sequelize");
 const { sequelize, Purchase, PurchaseItem, Product, Supplier, User, Shift, ShiftExpense } = require("../models");
 const PurchaseErrors = require("../errors/purchase.errors");
 const { PURCHASE_STATUS_VALID, PURCHASE_STATUS_VOIDED } = require("../constants/purchases");
-const { SHIFT_STATUS_OPEN, PAYMENT_METHOD_CASH } = require("../constants/sales");
-const { findOpenShift } = require("./shift.service");
+const { SHIFT_STATUS_OPEN, PURCHASE_PAID_OUTSIDE } = require("../constants/sales");
+const { findOpenShift, getActivePaymentMethods, assertActiveMethods } = require("./shift.service");
 const { toCents, centsToStorage } = require("../utils/money.utils");
 const { today } = require("../utils/date.utils");
 
@@ -58,15 +58,17 @@ const listPurchases = ({ supplier_id, from, to }, { limit, offset }) => {
 
 /**
  * Registers a purchase, adds the units to stock and sets each product's cost to the
- * unit cost paid. Paid from the register, it also makes a cash expense of the store's
- * open shift for the total. All or nothing: one invalid product, or no open register,
+ * unit cost paid. Paid from the register (its cash or its QR), it also makes an
+ * expense of the store's open shift for the total, in that method. All or nothing: one invalid product, or no open register,
  * stops the whole purchase.
  */
-const createPurchase = async (user, { supplier_id, purchase_date, note, paid_from_register, items }) => {
+const createPurchase = async (user, { supplier_id, purchase_date, note, paid_with = PURCHASE_PAID_OUTSIDE, items }) => {
+  const registerMethod = paid_with === PURCHASE_PAID_OUTSIDE ? null : paid_with;
   const purchaseId = await sequelize.transaction(async (transaction) => {
     // SHARE, before the products (same order as a sale): a close waits for this purchase.
-    const shift = paid_from_register ? await findOpenShift({ transaction, lock: transaction.LOCK.SHARE }) : null;
-    if (paid_from_register && !shift) throw PurchaseErrors.registerClosed();
+    const shift = registerMethod ? await findOpenShift({ transaction, lock: transaction.LOCK.SHARE }) : null;
+    if (registerMethod && !shift) throw PurchaseErrors.registerClosed();
+    if (registerMethod) assertActiveMethods([registerMethod], await getActivePaymentMethods(transaction));
 
     const supplier = await Supplier.findByPk(supplier_id, { attributes: ["id", "name"], transaction });
     if (!supplier) throw PurchaseErrors.supplierNotFound();
@@ -95,7 +97,7 @@ const createPurchase = async (user, { supplier_id, purchase_date, note, paid_fro
         purchase_date: purchase_date ?? today(),
         note: note || null,
         total_amount: centsToStorage(lines.reduce((acc, line) => acc + line.total, 0)),
-        paid_from_register: Boolean(shift),
+        register_payment_method_code: registerMethod,
         status: PURCHASE_STATUS_VALID,
       },
       { transaction }
@@ -124,7 +126,7 @@ const createPurchase = async (user, { supplier_id, purchase_date, note, paid_fro
         {
           shift_id: shift.id,
           user_id: user.id,
-          payment_method_code: PAYMENT_METHOD_CASH,
+          payment_method_code: registerMethod,
           amount: purchase.total_amount,
           description: `Compra #${purchase.id} – ${supplier.name}`.slice(0, 255),
           purchase_id: purchase.id,

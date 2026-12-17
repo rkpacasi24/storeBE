@@ -30,11 +30,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,
       },
-      // Paid with cash from the store's register: it made a shift expense.
-      paid_from_register: {
-        type: DataTypes.BOOLEAN,
-        allowNull: false,
-        defaultValue: false,
+      // Method of the register it was paid with (CASH, QR): it made a shift expense.
+      // Null when paid outside the register.
+      register_payment_method_code: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
       },
       status: {
         type: DataTypes.ENUM(...PURCHASE_STATUSES),

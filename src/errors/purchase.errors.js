@@ -11,7 +11,7 @@ module.exports = {
   registerClosed: () =>
     new HttpError(422, "The cash register is closed: the purchase cannot be paid from it", {
       code: "REGISTER_CLOSED",
-      errors: { paid_from_register: ["The cash register is closed."] },
+      errors: { paid_with: ["The cash register is closed."] },
     }),
   stockTooLow: (products) =>
     new HttpError(409, `Units of '${products[0].name}' were already sold: the stock is not enough to void`, {

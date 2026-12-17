@@ -10,8 +10,10 @@ const SALE_STATUSES = [SALE_STATUS_VALID, SALE_STATUS_VOIDED];
 // bank account with each sale, so every shift starts it at 0.
 const CARRIED_OVER_METHODS = ["CASH"];
 
-// The method of the drawer's cash: purchases paid from the register take it from here.
-const PAYMENT_METHOD_CASH = "CASH";
+// How a purchase is paid: outside the register, or from one of its methods (the
+// drawer's cash or the store's QR account), which then makes the expense.
+const PURCHASE_PAID_OUTSIDE = "OUTSIDE";
+const REGISTER_PAYMENT_METHODS = ["CASH", "QR"];
 
 module.exports = {
   SHIFT_STATUS_OPEN,
@@ -21,5 +23,6 @@ module.exports = {
   SALE_STATUS_VOIDED,
   SALE_STATUSES,
   CARRIED_OVER_METHODS,
-  PAYMENT_METHOD_CASH,
+  PURCHASE_PAID_OUTSIDE,
+  REGISTER_PAYMENT_METHODS,
 };

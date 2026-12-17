@@ -19,7 +19,8 @@ const purchaseDecorator = (purchase) => ({
     : null,
   note: purchase.note ?? null,
   total_amount: toAmount(purchase.total_amount),
-  paid_from_register: Boolean(purchase.paid_from_register),
+  // OUTSIDE, or the register method it was paid with (CASH, QR).
+  paid_with: purchase.register_payment_method_code ?? "OUTSIDE",
   ...(purchase.registerExpense !== undefined && {
     register_expense: purchase.registerExpense
       ? { id: purchase.registerExpense.id, shift_id: purchase.registerExpense.shift_id }
