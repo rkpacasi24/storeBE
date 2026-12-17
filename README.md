@@ -81,6 +81,7 @@ Todas las rutas empiezan con `/api`.
 | | `GET` | `/sale/:id` | Ver una venta |
 | | `PUT` | `/sale/:id/void` | Anular (devuelve el stock) |
 | | `GET` | `/sale/voided` | Anuladas (`refund_pending=true`: por devolver) |
+| Reportes | `GET` | `/report/daily` | Ventas y ganancia por día (`from`, `to`, hasta 92 días; solo `ADMIN`) |
 
 ### Ventas por caja
 
@@ -91,6 +92,7 @@ Todas las rutas de caja y ventas piden sesión (`Authorization: Bearer <token>`)
 - **Cierre**: se informa el monto contado de cada método activo. Por método se calcula lo esperado (`inicial + ventas - gastos - devoluciones`) y se guarda la conciliación (`shift_reconciliations`) con la diferencia.
 - **Anulación (`sale_voids`)**: repone el stock. Un `SELLER` solo anula sus propias ventas; `ADMIN`, cualquiera.
 - **Devolución**: si la venta se anuló con su caja **ya cerrada**, el dinero salió con esa caja. Se devuelve como gasto de la caja abierta (`POST /shift/:id/expenses` con `sale_void_id`), una sola vez y sin superar el total.
+- **Ventas y ganancia** (solo `ADMIN`): ventas = lo vendido en ventas válidas; ganancia = precio de venta − precio de compra guardado en cada producto vendido (`unit_cost`); ganancia final = ganancia − gastos. No restan las compras a proveedores ni las devoluciones. Los productos sin precio de compra suman en ventas pero no en ganancia (`without_cost`). `GET /shift/:id` y el cierre traen `profit` con el desglose por vendedor; `GET /shift/active` trae `today.profit`; `GET /report/daily` da lo mismo por cada día según la fecha de la venta.
 
 ## Cómo ejecutarlo
 

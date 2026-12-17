@@ -3,6 +3,9 @@ const { timezone } = require("../config/config");
 // en-CA formats as YYYY-MM-DD.
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: timezone });
 
+// The store's day (YYYY-MM-DD) of an instant.
+const storeDay = (date) => new Date(date).toLocaleDateString("en-CA", { timeZone: timezone });
+
 // Minutes the store's zone is ahead of UTC at `date` (negative in America).
 const offsetMinutes = (date) => {
   const parts = Object.fromEntries(
@@ -35,4 +38,4 @@ const endOfDay = (ymd) => {
   return startOfDay(next.toISOString().slice(0, 10));
 };
 
-module.exports = { today, startOfDay, endOfDay };
+module.exports = { today, storeDay, startOfDay, endOfDay };

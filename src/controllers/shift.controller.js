@@ -1,12 +1,13 @@
 const { Op } = require("sequelize");
 const { sequelize, Shift, Sale, User, ShiftReconciliation } = require("../models");
 const ShiftService = require("../services/shift.service");
+const ReportService = require("../services/report.service");
 const { saleIncludes } = require("../services/sale.service");
 const shiftDecorator = require("../decorators/shift.decorator");
 const saleDecorator = require("../decorators/sale.decorator");
 const { sendError } = require("../utils/response.utils");
 const { parsePagination, paginated } = require("../utils/pagination.utils");
-const { startOfDay, endOfDay } = require("../utils/date.utils");
+const { today, startOfDay, endOfDay } = require("../utils/date.utils");
 
 // Sales that count in a shift: valid ones, and those voided after it closed
 // (they were valid when the drawer was counted). Same rule as getShiftTotals.
@@ -50,13 +51,20 @@ exports.active = async (req, res) => {
       });
     }
 
-    const [totals, today] = await Promise.all([
+    const [totals, todaySales, todayProfit] = await Promise.all([
       ShiftService.getShiftTotals(shift),
       ShiftService.getTodaySales(req.user),
+      // The profit is for ADMIN only.
+      ShiftService.isAdmin(req.user) ? ReportService.dailyProfit(today(), today()) : null,
     ]);
-    return res
-      .status(200)
-      .json({ active: true, data: shiftDecorator(shift, { totals: ShiftService.totalsToResponse(totals), today }) });
+    if (todayProfit) {
+      todaySales.profit = { ...todayProfit.total };
+      delete todaySales.profit.by_seller;
+    }
+    return res.status(200).json({
+      active: true,
+      data: shiftDecorator(shift, { totals: ShiftService.totalsToResponse(totals), today: todaySales }),
+    });
   } catch (error) {
     return sendError(res, error, "Error checking the open shift", "SHIFT_ACTIVE_FAILED");
   }
@@ -65,8 +73,9 @@ exports.active = async (req, res) => {
 exports.close = async (req, res) => {
   try {
     const { shift, reconciliations, totals } = await ShiftService.closeShift(req.user, Number(req.params.id), req.body);
+    const profit = await ReportService.shiftProfit(shift.id);
     return res.status(200).json({
-      data: shiftDecorator(shift, { reconciliations, totals: ShiftService.totalsToResponse(totals) }),
+      data: shiftDecorator(shift, { reconciliations, totals: ShiftService.totalsToResponse(totals), profit }),
     });
   } catch (error) {
     return sendError(res, error, "Error closing the shift", "SHIFT_CLOSE_FAILED");
@@ -113,16 +122,18 @@ exports.index = async (req, res) => {
 exports.show = async (req, res) => {
   try {
     const visible = await ShiftService.findVisibleShift(req.user, Number(req.params.id));
-    const [shift, reconciliations, totals] = await Promise.all([
+    const [shift, reconciliations, totals, profit] = await Promise.all([
       Shift.findByPk(visible.id, { include: userIncludes() }),
       ShiftReconciliation.findAll({ where: { shift_id: visible.id }, order: [["payment_method_code", "ASC"]] }),
       ShiftService.getShiftTotals(visible),
+      ShiftService.isAdmin(req.user) ? ReportService.shiftProfit(visible.id) : undefined,
     ]);
 
     return res.status(200).json({
       data: shiftDecorator(shift, {
         reconciliations,
         totals: ShiftService.totalsToResponse(totals),
+        profit,
       }),
     });
   } catch (error) {
