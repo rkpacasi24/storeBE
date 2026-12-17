@@ -18,7 +18,7 @@ src/
 ├── config/        # configuración leída de variables de entorno
 ├── controllers/   # lógica de cada endpoint
 ├── decorators/    # dan forma a la respuesta que devuelve la API
-├── db/            # conexión, migraciones SQL y seeders
+├── db/            # conexión y migraciones SQL
 ├── models/        # modelos de Sequelize y sus relaciones
 ├── routes/        # rutas de cada módulo
 ├── utils/         # validaciones y manejo de errores

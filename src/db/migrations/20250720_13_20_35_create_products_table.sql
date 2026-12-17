@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS products (
     base_price DECIMAL(10, 2),
     price DECIMAL(10, 2),
     stock INT NOT NULL DEFAULT 0,
+    min_stock INT NULL,
     category_id INT,
     company_id INT,
     created_at TIMESTAMP,

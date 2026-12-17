@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS sale_items (
     quantity INT NOT NULL,
     -- Price at the moment of the sale: later catalog changes do not alter it.
     unit_price DECIMAL(10, 2) NOT NULL,
+    unit_cost DECIMAL(10, 2) NULL,
     subtotal DECIMAL(10, 2) NOT NULL,
     created_at TIMESTAMP NULL,
     updated_at TIMESTAMP NULL,
