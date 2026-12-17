@@ -11,6 +11,8 @@ const createPurchaseSchema = Joi.object({
     .custom((value, helpers) => (value.toISOString().slice(0, 10) > today() ? helpers.error("date.future") : value))
     .messages({ "date.future": "The purchase date cannot be in the future." }),
   note: Joi.string().trim().max(255).allow("", null),
+  // Paid with cash from the open register: it becomes an expense of that shift.
+  paid_from_register: Joi.boolean().default(false),
   items: Joi.array()
     .items(
       Joi.object({

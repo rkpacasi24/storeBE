@@ -11,7 +11,8 @@ const { storeDay, startOfDay, endOfDay } = require("../utils/date.utils");
  * - profit: sales - cost, only over products that had a purchase price; the others
  *   count in sales and in without_cost, never in profit.
  * - expenses: common expenses of the register. Refunds of voided sales are not
- *   expenses here, and purchases to suppliers do not lower the profit.
+ *   expenses here, and purchases to suppliers (paid from the register or not) do
+ *   not lower the profit: their cost is already in what was sold.
  * - net_profit: profit - expenses.
  */
 
@@ -26,7 +27,7 @@ const SALE_LINES_SQL = `
 const EXPENSES_SQL = `
   SELECT amount, created_at
   FROM shift_expenses
-  WHERE sale_void_id IS NULL AND `;
+  WHERE sale_void_id IS NULL AND purchase_id IS NULL AND `;
 
 const emptyTotals = () => ({ sales: 0, cost: 0, profit: 0, saleIds: new Set(), withoutCost: { lines: 0, sales: 0 } });
 

@@ -30,6 +30,12 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,
       },
+      // Paid with cash from the store's register: it made a shift expense.
+      paid_from_register: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
       status: {
         type: DataTypes.ENUM(...PURCHASE_STATUSES),
         allowNull: false,
@@ -61,6 +67,7 @@ module.exports = (sequelize, DataTypes) => {
     Purchase.belongsTo(models.User, { foreignKey: "user_id", as: "user" });
     Purchase.belongsTo(models.User, { foreignKey: "voided_by", as: "voidedBy" });
     Purchase.hasMany(models.PurchaseItem, { foreignKey: "purchase_id", as: "items" });
+    Purchase.hasOne(models.ShiftExpense, { foreignKey: "purchase_id", as: "registerExpense" });
   };
 
   return Purchase;

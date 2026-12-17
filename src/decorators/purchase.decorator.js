@@ -19,6 +19,12 @@ const purchaseDecorator = (purchase) => ({
     : null,
   note: purchase.note ?? null,
   total_amount: toAmount(purchase.total_amount),
+  paid_from_register: Boolean(purchase.paid_from_register),
+  ...(purchase.registerExpense !== undefined && {
+    register_expense: purchase.registerExpense
+      ? { id: purchase.registerExpense.id, shift_id: purchase.registerExpense.shift_id }
+      : null,
+  }),
   status: purchase.status,
   items_count: purchase.items ? purchase.items.length : Number(purchase.get("items_count") ?? 0),
   ...(purchase.items && { items: purchase.items.map(itemDecorator) }),

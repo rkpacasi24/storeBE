@@ -52,12 +52,16 @@ const sumByMethod = (rows) => Object.fromEntries(rows.map((row) => [row.payment_
 
 /**
  * Money of the shift per payment method, in cents:
- * expected = initial + valid sales - expenses - refunds.
+ * expected = initial + valid sales - expenses - refunds - purchases paid from the register.
  *
  * Sales voided while the shift was open are excluded (the money never stayed).
  * A sale voided after the close stays counted here and is refunded as an expense
  * of the shift that pays it back.
  */
+// What an expense is: a refund of a voided sale, a purchase paid from the register or a common one.
+const EXPENSE_KIND_SQL =
+  "(CASE WHEN sale_void_id IS NOT NULL THEN 'refund' WHEN purchase_id IS NOT NULL THEN 'purchase' ELSE 'expense' END)";
+
 const getShiftTotals = async (shift, transaction) => {
   const [sales, expenses, voided, activeMethods] = await Promise.all([
     Sale.findAll({
@@ -80,11 +84,11 @@ const getShiftTotals = async (shift, transaction) => {
     ShiftExpense.findAll({
       attributes: [
         "payment_method_code",
-        [sequelize.literal("sale_void_id IS NOT NULL"), "is_refund"],
+        [sequelize.literal(EXPENSE_KIND_SQL), "kind"],
         [fn("COALESCE", fn("SUM", col("amount")), 0), "total"],
       ],
       where: { shift_id: shift.id },
-      group: ["payment_method_code", sequelize.literal("sale_void_id IS NOT NULL")],
+      group: ["payment_method_code", sequelize.literal(EXPENSE_KIND_SQL)],
       raw: true,
       transaction,
     }),
@@ -101,8 +105,9 @@ const getShiftTotals = async (shift, transaction) => {
   ]);
 
   const salesByMethod = sumByMethod(sales);
-  const expensesByMethod = sumByMethod(expenses.filter((row) => !Number(row.is_refund)));
-  const refundsByMethod = sumByMethod(expenses.filter((row) => Number(row.is_refund)));
+  const expensesByMethod = sumByMethod(expenses.filter((row) => row.kind === "expense"));
+  const refundsByMethod = sumByMethod(expenses.filter((row) => row.kind === "refund"));
+  const purchasesByMethod = sumByMethod(expenses.filter((row) => row.kind === "purchase"));
   const initialByMethod = Object.fromEntries(
     shift.initial_balance.map((item) => [item.payment_method_code, toCents(item.amount)])
   );
@@ -113,6 +118,7 @@ const getShiftTotals = async (shift, transaction) => {
       ...Object.keys(salesByMethod),
       ...Object.keys(expensesByMethod),
       ...Object.keys(refundsByMethod),
+      ...Object.keys(purchasesByMethod),
     ]),
   ].sort();
 
@@ -123,13 +129,15 @@ const getShiftTotals = async (shift, transaction) => {
     const salesTotal = salesByMethod[code] || 0;
     const expensesTotal = expensesByMethod[code] || 0;
     const refundsTotal = refundsByMethod[code] || 0;
+    const purchasesTotal = purchasesByMethod[code] || 0;
     return {
       payment_method_code: code,
       initial,
       sales: salesTotal,
       expenses: expensesTotal,
       refunds: refundsTotal,
-      expected: initial + salesTotal - expensesTotal - refundsTotal,
+      purchases: purchasesTotal,
+      expected: initial + salesTotal - expensesTotal - refundsTotal - purchasesTotal,
     };
   });
   const shown = methods.filter(
@@ -138,7 +146,8 @@ const getShiftTotals = async (shift, transaction) => {
       method.initial ||
       method.sales ||
       method.expenses ||
-      method.refunds
+      method.refunds ||
+      method.purchases
   );
 
   return { methods: shown, voided: { count: Number(voided?.count || 0), total: toCents(voided?.total) } };
@@ -154,12 +163,14 @@ const totalsToResponse = ({ methods, voided }) => {
       sales: centsToNumber(method.sales),
       expenses: centsToNumber(method.expenses),
       refunds: centsToNumber(method.refunds),
+      purchases: centsToNumber(method.purchases),
       expected: centsToNumber(method.expected),
     })),
     initial: sum("initial"),
     sales: sum("sales"),
     expenses: sum("expenses"),
     refunds: sum("refunds"),
+    purchases: sum("purchases"),
     expected: sum("expected"),
     voided_sales: { count: voided.count, total: centsToNumber(voided.total) },
   };

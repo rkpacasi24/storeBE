@@ -1,7 +1,9 @@
 const { Op } = require("sequelize");
-const { sequelize, Purchase, PurchaseItem, Product, Supplier, User } = require("../models");
+const { sequelize, Purchase, PurchaseItem, Product, Supplier, User, Shift, ShiftExpense } = require("../models");
 const PurchaseErrors = require("../errors/purchase.errors");
 const { PURCHASE_STATUS_VALID, PURCHASE_STATUS_VOIDED } = require("../constants/purchases");
+const { SHIFT_STATUS_OPEN, PAYMENT_METHOD_CASH } = require("../constants/sales");
+const { findOpenShift } = require("./shift.service");
 const { toCents, centsToStorage } = require("../utils/money.utils");
 const { today } = require("../utils/date.utils");
 
@@ -15,6 +17,7 @@ const findFullPurchase = async (id) => {
       withSupplier(),
       withUser("user"),
       withUser("voidedBy"),
+      { model: ShiftExpense, as: "registerExpense", attributes: ["id", "shift_id"] },
       {
         model: PurchaseItem,
         as: "items",
@@ -55,11 +58,17 @@ const listPurchases = ({ supplier_id, from, to }, { limit, offset }) => {
 
 /**
  * Registers a purchase, adds the units to stock and sets each product's cost to the
- * unit cost paid. All or nothing: one invalid product stops the whole purchase.
+ * unit cost paid. Paid from the register, it also makes a cash expense of the store's
+ * open shift for the total. All or nothing: one invalid product, or no open register,
+ * stops the whole purchase.
  */
-const createPurchase = async (user, { supplier_id, purchase_date, note, items }) => {
+const createPurchase = async (user, { supplier_id, purchase_date, note, paid_from_register, items }) => {
   const purchaseId = await sequelize.transaction(async (transaction) => {
-    const supplier = await Supplier.findByPk(supplier_id, { attributes: ["id"], transaction });
+    // SHARE, before the products (same order as a sale): a close waits for this purchase.
+    const shift = paid_from_register ? await findOpenShift({ transaction, lock: transaction.LOCK.SHARE }) : null;
+    if (paid_from_register && !shift) throw PurchaseErrors.registerClosed();
+
+    const supplier = await Supplier.findByPk(supplier_id, { attributes: ["id", "name"], transaction });
     if (!supplier) throw PurchaseErrors.supplierNotFound();
 
     const products = await Product.findAll({
@@ -86,6 +95,7 @@ const createPurchase = async (user, { supplier_id, purchase_date, note, items })
         purchase_date: purchase_date ?? today(),
         note: note || null,
         total_amount: centsToStorage(lines.reduce((acc, line) => acc + line.total, 0)),
+        paid_from_register: Boolean(shift),
         status: PURCHASE_STATUS_VALID,
       },
       { transaction }
@@ -109,13 +119,31 @@ const createPurchase = async (user, { supplier_id, purchase_date, note, items })
       );
     }
 
+    if (shift) {
+      await ShiftExpense.create(
+        {
+          shift_id: shift.id,
+          user_id: user.id,
+          payment_method_code: PAYMENT_METHOD_CASH,
+          amount: purchase.total_amount,
+          description: `Compra #${purchase.id} – ${supplier.name}`.slice(0, 255),
+          purchase_id: purchase.id,
+        },
+        { transaction }
+      );
+    }
+
     return purchase.id;
   });
 
   return findFullPurchase(purchaseId);
 };
 
-/** Voids a purchase and takes its units back out of stock; the product costs stay as they are. */
+/**
+ * Voids a purchase and takes its units back out of stock; the product costs stay as
+ * they are. Its register expense goes away while that shift is open: the money is
+ * back in the drawer. Once the shift closed, the expense stays: it was counted.
+ */
 const voidPurchase = async (user, id, { reason_voided }) => {
   await sequelize.transaction(async (transaction) => {
     const purchase = await Purchase.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
@@ -154,6 +182,16 @@ const voidPurchase = async (user, id, { reason_voided }) => {
       { status: PURCHASE_STATUS_VOIDED, reason_voided, voided_by: user.id, voided_at: new Date() },
       { transaction }
     );
+
+    const expense = await ShiftExpense.findOne({
+      where: { purchase_id: purchase.id },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (expense) {
+      const shift = await Shift.findByPk(expense.shift_id, { transaction, lock: transaction.LOCK.SHARE });
+      if (shift.status === SHIFT_STATUS_OPEN) await expense.destroy({ transaction });
+    }
   });
 
   return findFullPurchase(id);
